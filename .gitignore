@@ -24,7 +24,6 @@ out/
 # Python virtual environments
 venv/
 .venv/
-backend_ingest_test/venv/
 .env/
 .env*/
 

@@ -1,0 +1,34 @@
+services:
+  # Generates sample structured logs for the agent to collect
+  demo-app:
+    build: ./demo-app
+    # Fixed name: the agent finds its target by container name (target_container)
+    container_name: demo-app
+    environment:
+      PORT: 8888
+    ports:
+      - "8888:8888"
+
+  # Minimal ingest endpoint that stands in for a real log server
+  mock-backend:
+    build: ./mock-backend
+    ports:
+      - "8001:8001"
+
+  agent:
+    build: ./agent
+    environment:
+      CONFIG_PATH: /etc/agent/config.yaml
+    volumes:
+      - ./agent/config.yaml:/etc/agent/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Undelivered batches survive container re-creation
+      - spool:/spool
+    depends_on:
+      - demo-app
+      - mock-backend
+    ports:
+      - "9000:9000"
+
+volumes:
+  spool:
