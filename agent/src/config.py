@@ -56,7 +56,7 @@ def load_config() -> Config:
         log_level=str(log_cfg.get("level", "INFO")).upper(),
         run_mode=str(run_cfg.get("mode", "docker")),
         run_local_test_interval_seconds=float(run_cfg.get("local_test_interval_seconds", 2)),
-        spool_dir=str(spool_cfg.get("dir")),
+        spool_dir=str(spool_cfg.get("dir", "./spool")),
         spool_max_files=int(spool_cfg.get("max_files")),
         spool_max_bytes=int(spool_cfg.get("max_bytes")),
     )

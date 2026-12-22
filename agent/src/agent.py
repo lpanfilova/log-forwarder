@@ -39,6 +39,7 @@ def run() -> None:
     # Spool disk storage configuration (stores logs on disk when backend server is down)
     spool = DiskSpool(
         SpoolConfig(
+            spool_dir=cfg.spool_dir,
             max_spool_files=cfg.spool_max_files,
             max_spool_bytes=cfg.spool_max_bytes,
         )
