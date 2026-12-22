@@ -1,0 +1,61 @@
+# Log Forwarder
+
+## About
+A log forwarding agent written in Python. It reads a Docker container's logs,
+batches them, saves each batch to disk (the "spool"), and sends it to an HTTP
+backend with retries. The demo app and mock backend are only for local use.
+
+## Folders
+- `agent/`: the agent. Code is in `agent/src/`, settings in `agent/config.yaml`.
+  - `agent.py`: main loop
+  - `collector.py`: reads logs
+  - `spool.py`: saves batches to disk and sends the oldest first
+  - `shipper.py`: HTTP requests and retries
+  - `observability/`: Prometheus metrics
+- `demo-app/`: Node.js app that writes sample logs.
+- `mock-backend/`: FastAPI server that accepts batches and prints their size.
+
+## Commands
+- Run everything: `docker compose up --build`
+- Watch the agent: `docker compose logs -f agent`
+- See metrics: `curl http://localhost:9000/metrics`
+- Stop: `docker compose down` (adding `-v` also deletes the saved batches)
+- Check: there are no automated tests or linter yet. Run the project and look for
+  "batch delivered successfully" in the agent's logs. Say that no tests were run.
+
+## Workflow
+Do only the stage I ask for, then stop.
+
+1. Collect: "create an issue for X"
+   Draft it with: problem, change, "Done when", and one label
+   (bug, feature or harness). Create it after I approve.
+   Don't make a branch or change code.
+2. Choose: "work on #7"
+   Read the issue, show a short plan, wait for approval.
+3. Build: after I approve the plan
+   Create a branch from the latest main: <number>-<short-name>.
+   Change only what the issue needs. Commit on this branch.
+   Run the checks and show me the result.
+4. Finish: "open the PR"
+   Push and open a PR with "Closes #<number>". Never merge.
+
+Work on one issue at a time. Never commit on main.
+If you find another problem, suggest an issue. Don't fix it.
+Small documentation fixes don't need an issue, but still need a PR.
+These rules also apply when a skill says something different.
+
+## Things to know
+- Importing `agent.py`, `collector.py`, `shipper.py` or `spool.py` starts a web
+  server on port 9000 (`observability/server.py`). The import fails if the port
+  is in use.
+- Modules import each other by plain name (`from spool import ...`), so
+  `agent/src` must be the working directory or on the Python path.
+- `spool.max_files` and `spool.max_bytes` have no defaults. The agent crashes at
+  startup if either is missing from the config.
+- Flushing and sending happen only when a new log arrives. If the container is
+  quiet, logs wait in memory and saved batches are not retried.
+- After a restart, the agent reads the container's logs from the beginning, so
+  the backend can get duplicates.
+- The agent finds its target by container name. `target_container` in the config
+  must match `container_name` in `docker-compose.yml`.
+- The agent mounts the Docker socket, which gives it broad access to the host.
