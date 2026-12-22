@@ -116,7 +116,7 @@ class DiskSpool:
                 logger.warning(
                     "dropped oldest batch to enforce spool limits: path=%s size_bytes=%s remaining_files=%s remaining_bytes=%s",
                     oldest,
-                    oldest_size,
+                    oldest_file_size,
                     num_files,
                     total_bytes,
                 )
