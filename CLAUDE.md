@@ -20,8 +20,9 @@ backend with retries. The demo app and mock backend are only for local use.
 - Watch the agent: `docker compose logs -f agent`
 - See metrics: `curl http://localhost:9000/metrics`
 - Stop: `docker compose down` (adding `-v` also deletes the saved batches)
-- Check: there are no automated tests or linter yet. Run the project and look for
-  "batch delivered successfully" in the agent's logs. Say that no tests were run.
+- Check: `make check` runs ruff and pytest (the first run creates `.venv`). To test
+  the whole flow, run the project and look for "batch delivered successfully" in
+  the agent's logs.
 
 ## Workflow
 Do only the stage I ask for, then stop.
