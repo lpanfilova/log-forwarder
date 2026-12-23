@@ -7,10 +7,12 @@ from unittest.mock import Mock
 import pytest
 import requests
 import shipper
+from position import Position, load_position
 
 import agent
 
 STOP = object()
+TIME = "2026-01-01T00:00:00.000000000Z"
 
 
 def ok(*args, **kwargs):
@@ -35,9 +37,11 @@ def running_agent(tmp_path, monkeypatch):
     post = Mock(side_effect=requests.exceptions.ConnectionError())
     threads = []
 
-    def iter_events(cfg):
+    def iter_events(cfg, start):
+        count = 0
         while (item := logs.get()) is not STOP:
-            yield {"message": item}
+            count += 1
+            yield {"message": item}, Position("id", TIME, count)
 
     monkeypatch.setattr(agent, "iter_events", iter_events)
     monkeypatch.setattr(agent, "SEND_PAUSE_SECONDS", 0.01)
@@ -68,6 +72,7 @@ def running_agent(tmp_path, monkeypatch):
         start=start,
         log=logs.put,
         post=post,
+        position=lambda: load_position(str(tmp_path)),
         saved=lambda: len(list(tmp_path.glob("batch_*.jsonl"))),
     )
 
@@ -89,6 +94,15 @@ def test_full_batch_is_saved_without_waiting(running_agent):
     running_agent.log("two")
 
     assert wait_until(lambda: running_agent.saved() == 1)
+
+
+def test_position_covers_only_saved_logs(running_agent):
+    running_agent.start(max_events=2, flush_seconds=60)
+    for message in ["one", "two", "not saved yet"]:
+        running_agent.log(message)
+
+    assert wait_until(running_agent.position)
+    assert running_agent.position() == Position("id", TIME, 2)
 
 
 def test_saved_batch_is_sent_when_the_backend_is_back(running_agent):
@@ -137,14 +151,14 @@ def test_agent_stops_when_the_log_stream_ends(running_agent):
 
 
 def test_reading_error_reaches_the_main_loop(monkeypatch):
-    def broken(cfg):
+    def broken(cfg, start):
         raise ValueError("cannot read logs")
         yield
 
     monkeypatch.setattr(agent, "iter_events", broken)
     events = queue.Queue()
 
-    agent.read_events(None, events)
+    agent.read_events(None, events, None)
 
     with pytest.raises(ValueError, match="cannot read logs"):
         agent.save_batches(None, events, spool=None)

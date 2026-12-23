@@ -58,8 +58,9 @@ These rules also apply when a skill says something different.
   `agent/src` must be the working directory or on the Python path.
 - `spool.max_files` and `spool.max_bytes` have no defaults. The agent crashes at
   startup if either is missing from the config.
-- After a restart, the agent reads the container's logs from the beginning, so
-  the backend can get duplicates.
+- After a restart, the agent continues after the last log it saved to disk. The
+  position is in `position.json` in the spool folder. If the file is missing or
+  damaged, or the container was recreated, it reads from the beginning.
 - The agent finds its target by container name. `target_container` in the config
   must match `container_name` in `docker-compose.yml`.
 - The agent mounts the Docker socket, which gives it broad access to the host.

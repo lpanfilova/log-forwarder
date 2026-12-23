@@ -7,6 +7,7 @@ import time
 
 from collector import iter_events
 from config import load_config
+from position import Position, load_position, save_position
 from spool import DiskSpool, SpoolConfig, SpoolSender
 
 LOGGER_NAME = "agent_logger"
@@ -39,10 +40,10 @@ def setup_logging(level: str) -> None:
 
 # Runs in its own thread: waits for logs and passes them to the main loop
 # A reading error is passed on too, so the main loop can stop with it
-def read_events(cfg, events: queue.Queue) -> None:
+def read_events(cfg, events: queue.Queue, start: Position | None) -> None:
     try:
-        for event in iter_events(cfg):
-            events.put(event)
+        for item in iter_events(cfg, start):
+            events.put(item)
     except Exception as exc:  # noqa: BLE001 (the main loop raises it)
         events.put(exc)
     else:
@@ -108,11 +109,14 @@ def run() -> None:
         cfg.target_container
     )
     
+    # Continue after the last log stored before a restart
+    start = load_position(cfg.spool_dir)
+
     events = queue.Queue(maxsize=MAX_QUEUED_EVENTS)
     stop = threading.Event()
 
     # Daemon threads don't keep the agent running after the main loop ends
-    threading.Thread(target=read_events, args=(cfg, events), daemon=True).start()
+    threading.Thread(target=read_events, args=(cfg, events, start), daemon=True).start()
     threading.Thread(target=send_batches, args=(sender, stop), daemon=True).start()
 
     try:
@@ -129,6 +133,9 @@ def save_batches(cfg, events: queue.Queue, spool: DiskSpool) -> None:
     # Logs from this buffer can be lost if agent crashes
     buf = []
 
+    # Position of the last log in the buffer
+    position = None
+
     # Time of last flush to disk (monotonic: not affected by system clock changes)
     last_flush = time.monotonic()
 
@@ -139,14 +146,15 @@ def save_batches(cfg, events: queue.Queue, spool: DiskSpool) -> None:
             timeout = max(0, last_flush + cfg.batch_flush_seconds - time.monotonic())
 
         try:
-            event = events.get(timeout=timeout)
+            item = events.get(timeout=timeout)
         except queue.Empty:
             pass
         else:
-            if event is STREAM_ENDED:
+            if item is STREAM_ENDED:
                 return
-            if isinstance(event, Exception):
-                raise event
+            if isinstance(item, Exception):
+                raise item
+            event, position = item
             buf.append(event)
 
         now = time.monotonic()
@@ -172,6 +180,11 @@ def save_batches(cfg, events: queue.Queue, spool: DiskSpool) -> None:
             # Persist batch to disk
             # Logs persisted cannot be lost
             path = spool.persist_batch(batch)
+
+            # Only after the batch is saved: a crash in between can cause
+            # duplicates, but no lost logs
+            if position:
+                save_position(cfg.spool_dir, position)
 
             logger.info(
                 "batch persisted to spool: path=%s batch_size=%s",
