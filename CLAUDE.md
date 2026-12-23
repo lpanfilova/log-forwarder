@@ -36,9 +36,12 @@ Do only the stage I ask for, then stop.
    Create a branch from the latest main: <number>-<short-name>.
    Change only what the issue needs. Commit on this branch.
    Run the checks and show me the result.
-4. Finish: "open the PR"
-   Push and open a PR with "Closes #<number>". Never merge.
+   Then push and open a PR with "Closes #<number>". List any failing checks
+   in the PR. Never merge.
+4. Fix: "fix the PR"
+   Read my PR comments, fix them on the same branch and push.
 
+If I close a PR without merging it, do nothing until I tell you what to do next.
 Work on one issue at a time. Never commit on main.
 If you find another problem, suggest an issue. Don't fix it.
 Small documentation fixes don't need an issue, but still need a PR.
