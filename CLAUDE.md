@@ -58,8 +58,6 @@ These rules also apply when a skill says something different.
   `agent/src` must be the working directory or on the Python path.
 - `spool.max_files` and `spool.max_bytes` have no defaults. The agent crashes at
   startup if either is missing from the config.
-- Flushing and sending happen only when a new log arrives. If the container is
-  quiet, logs wait in memory and saved batches are not retried.
 - After a restart, the agent reads the container's logs from the beginning, so
   the backend can get duplicates.
 - The agent finds its target by container name. `target_container` in the config
