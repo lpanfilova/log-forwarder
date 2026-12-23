@@ -42,6 +42,8 @@ Do only the stage I ask for, then stop.
 4. Fix: "fix the PR"
    Read my PR comments, fix them on the same branch and push.
 
+When I say I merged a PR, check that its commits are in `main`, then delete its
+local branch. GitHub deletes the remote branch itself.
 If I close a PR without merging it, do nothing until I tell you what to do next.
 Work on one issue at a time. Never commit on main.
 If you find another problem, suggest an issue. Don't fix it.
