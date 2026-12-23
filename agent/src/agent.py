@@ -1,6 +1,8 @@
 # agent.py
 
 import logging
+import queue
+import threading
 import time
 
 from collector import iter_events
@@ -8,6 +10,16 @@ from config import load_config
 from spool import DiskSpool, SpoolConfig, SpoolSender
 
 LOGGER_NAME = "agent_logger"
+
+# Most logs that can wait between reading and batching
+# When the queue is full, reading pauses, so memory can't grow without limit
+MAX_QUEUED_EVENTS = 1000
+
+# Pause before the next try when there is nothing to send or a send failed
+SEND_PAUSE_SECONDS = 1.0
+
+# Put in the queue when the log stream ends
+STREAM_ENDED = object()
 
 # Configures application logging at startup
 # Format: timestamp, log level, logger name (agent/collector/shipper/spool modules), message
@@ -25,9 +37,37 @@ def setup_logging(level: str) -> None:
     # Update log level
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
 
+# Runs in its own thread: waits for logs and passes them to the main loop
+# A reading error is passed on too, so the main loop can stop with it
+def read_events(cfg, events: queue.Queue) -> None:
+    try:
+        for event in iter_events(cfg):
+            events.put(event)
+    except Exception as exc:  # noqa: BLE001 (the main loop raises it)
+        events.put(exc)
+    else:
+        events.put(STREAM_ENDED)
+
+# Runs in its own thread: sends saved batches, oldest first, until stop is set
+# A slow or failing backend blocks only this thread, not saving
+def send_batches(sender: SpoolSender, stop: threading.Event) -> None:
+    logger = logging.getLogger(LOGGER_NAME)
+
+    while not stop.is_set():
+        try:
+            flushed = sender.flush_once()
+        except Exception:
+            logger.exception("unexpected error while sending; will try again")
+            flushed = False
+
+        if flushed:
+            logger.info("flushed one batch from spool to backend")
+        else:
+            stop.wait(SEND_PAUSE_SECONDS)
+
 # MAIN agent loop
 # Loads configuration, initializes disk storage and log sender
-# Continuously: collects logs, batches logs in memory, persists batches to disk, tries sending persisted batches
+# Starts the reading and sending threads, then batches logs in memory and persists batches to disk
 def run() -> None:
 
     # Log before config loads (makes config-loading logs visible)
@@ -68,28 +108,55 @@ def run() -> None:
         cfg.target_container
     )
     
+    events = queue.Queue(maxsize=MAX_QUEUED_EVENTS)
+    stop = threading.Event()
+
+    # Daemon threads don't keep the agent running after the main loop ends
+    threading.Thread(target=read_events, args=(cfg, events), daemon=True).start()
+    threading.Thread(target=send_batches, args=(sender, stop), daemon=True).start()
+
+    try:
+        save_batches(cfg, events, spool)
+    finally:
+        stop.set()
+
+# Batches logs in memory and saves each batch to disk
+# Returns when the log stream ends, raises if reading failed
+def save_batches(cfg, events: queue.Queue, spool: DiskSpool) -> None:
+    logger = logging.getLogger(LOGGER_NAME)
+
     # In-memory buffer for batching events before writing to disk
     # Logs from this buffer can be lost if agent crashes
     buf = []
 
-    # Timestamp of last flush to disk
-    last_flush = time.time()
+    # Time of last flush to disk (monotonic: not affected by system clock changes)
+    last_flush = time.monotonic()
 
-    # Main processing loop
-    for event in iter_events(cfg):
-        # Collect event to buffer
-        buf.append(event)
+    while True:
+        # Wait for a log, but only until the next time-based flush is due
+        timeout = None
+        if buf:
+            timeout = max(0, last_flush + cfg.batch_flush_seconds - time.monotonic())
 
-        now = time.time()
+        try:
+            event = events.get(timeout=timeout)
+        except queue.Empty:
+            pass
+        else:
+            if event is STREAM_ENDED:
+                return
+            if isinstance(event, Exception):
+                raise event
+            buf.append(event)
 
-        # Flush conditions: batch size reached & max time since last flush exceeded
+        now = time.monotonic()
+
+        # Flush conditions: batch size reached or max time since last flush exceeded
         flush_due_to_size = len(buf) >= cfg.batch_max_events
         flush_due_to_time = (now - last_flush) >= cfg.batch_flush_seconds
-        
-        should_flush = flush_due_to_size or flush_due_to_time
 
-        # If flush condition in met - persist batch to disk
-        if should_flush and buf:
+        # If flush condition is met - persist batch to disk
+        if buf and (flush_due_to_size or flush_due_to_time):
             batch = buf
             buf = [] # reset buffer
             last_flush = now
@@ -101,22 +168,16 @@ def run() -> None:
                 reason,
                 len(batch),
             )
-            
+
             # Persist batch to disk
             # Logs persisted cannot be lost
             path = spool.persist_batch(batch)
-            
+
             logger.info(
                 "batch persisted to spool: path=%s batch_size=%s",
                 path,
                 len(batch),
             )
-        
-        # Try sending one batch from disk
-        flushed = sender.flush_once()
-        
-        if flushed:
-            logger.info("flushed one batch from spool to backend")
 
 if __name__ == "__main__":
     run()
