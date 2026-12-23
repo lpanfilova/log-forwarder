@@ -1,7 +1,8 @@
-from dataclasses import dataclass
-from typing import Any, Dict
-import os
 import logging
+import os
+from dataclasses import dataclass
+from typing import Any
+
 import yaml
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ def load_config() -> Config:
     path = os.getenv("CONFIG_PATH", "/etc/agent/config.yaml")
     
     with open(path, "r", encoding="utf-8") as f:
-        data: Dict[str, Any] = yaml.safe_load(f) or {}
+        data: dict[str, Any] = yaml.safe_load(f) or {}
 
     batch = data.get("batch", {})
     shipper = data.get("shipper", {})

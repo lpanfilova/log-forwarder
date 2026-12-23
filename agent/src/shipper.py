@@ -4,10 +4,8 @@ import logging
 import random
 import time
 from enum import Enum
-from typing import List, Dict, Optional
 
 import requests
-
 from observability import metrics
 
 LOGGER_NAME = "shipper_logger"
@@ -23,7 +21,7 @@ class SendResult(str, Enum):
 
 # Sends one batch to backend
 # Raises: requests.exceptions.RequestException subclasses
-def post_batch(server_url: str, batch: List[Dict], timeout_seconds: float) -> None:
+def post_batch(server_url: str, batch: list[dict], timeout_seconds: float) -> None:
     
     payload = {"events": batch}
     
@@ -35,7 +33,7 @@ def post_batch(server_url: str, batch: List[Dict], timeout_seconds: float) -> No
         metrics.ship_latency.observe(time.perf_counter() - start)
 
 # Gets exception status code
-def get_status_code(exc: requests.exceptions.RequestException) -> Optional[int]:
+def get_status_code(exc: requests.exceptions.RequestException) -> int | None:
     
     if isinstance(exc, requests.exceptions.HTTPError) and exc.response is not None:
         return exc.response.status_code
@@ -55,16 +53,14 @@ def is_retryable_exception(exc: requests.exceptions.RequestException) -> bool:
         return True
     if status_code in NON_RETRYABLE_STATUS_CODES:
         return False
-    if status_code is None:
-        return False
 
-    # If unknown HTTP status - retry    
-    return True
+    # If unknown HTTP status - retry
+    return status_code is not None
 
 # Tries to deliver a batch
 def send_with_retry(
         server_url: str, 
-        batch: List[Dict],
+        batch: list[dict],
         timeout_seconds: float, 
         max_attempts: int,
         backoff_initial: float,

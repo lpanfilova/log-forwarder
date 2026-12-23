@@ -2,11 +2,10 @@
 
 import logging
 import time
-from typing import Dict, Iterator
+from collections.abc import Iterator
 
 import docker
 from docker.errors import DockerException, NotFound
-
 from observability import metrics
 
 # Set logging with LOGGER_NAME
@@ -17,9 +16,9 @@ logger = logging.getLogger(LOGGER_NAME)
 # Streams logs from:
 # - target container
 # - local test service
-def iter_events(cfg) -> Iterator[Dict]:
+def iter_events(cfg) -> Iterator[dict]:
     
-    mode = getattr(cfg, "run_mode")
+    mode = cfg.run_mode
 
     logger.info("collector starting in mode=%s", mode)
     
@@ -29,7 +28,7 @@ def iter_events(cfg) -> Iterator[Dict]:
         yield from _iter_stream_container_logs(cfg.target_container)
 
 # Stream logs from a Docker container and convert them into structured logs
-def _iter_stream_container_logs(target_container: str) -> Iterator[Dict]:
+def _iter_stream_container_logs(target_container: str) -> Iterator[dict]:
 
     logger.info("connecting to docker for target_container=%s", target_container)
 
@@ -60,7 +59,7 @@ def _iter_stream_container_logs(target_container: str) -> Iterator[Dict]:
         yield event
 
 # Generates test logs for local testing
-def _iter_local_test_events(cfg) -> Iterator[Dict]:
+def _iter_local_test_events(cfg) -> Iterator[dict]:
     
     interval = float(getattr(cfg, "run_local_test_interval_seconds", 2))
     i = 0
