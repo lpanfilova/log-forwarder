@@ -5,7 +5,7 @@ import time
 
 from collector import iter_events
 from config import load_config
-from spool import DiskSpool, SpoolSender, SpoolConfig
+from spool import DiskSpool, SpoolConfig, SpoolSender
 
 LOGGER_NAME = "agent_logger"
 

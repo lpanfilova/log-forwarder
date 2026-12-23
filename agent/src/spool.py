@@ -7,10 +7,9 @@ import os
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Dict, List, Tuple, Optional
 
 from observability import metrics
-from shipper import SendResult, send_with_retry 
+from shipper import SendResult, send_with_retry
 
 LOGGER_NAME = "spool_logger"
 logger = logging.getLogger(LOGGER_NAME)
@@ -70,7 +69,7 @@ class DiskSpool:
         return os.path.join(self.cfg.spool_dir, final_name)
     
     # Returns batch files ordered oldest-first
-    def list_batches_oldest_first(self) -> List[str]:
+    def list_batches_oldest_first(self) -> list[str]:
         pattern = os.path.join(self.cfg.spool_dir, "batch_*.jsonl")
         files = glob.glob(pattern)
         files.sort()
@@ -79,7 +78,7 @@ class DiskSpool:
     # Calculates total spool usage:
     #   (number of files, total bytes)
     # If a file disappears during calculation, skips it and continues
-    def _dir_usage(self, files: Optional[List[str]] = None) -> Tuple[int, int]:
+    def _dir_usage(self, files: list[str] | None = None) -> tuple[int, int]:
         if files is None:
             files = self.list_batches_oldest_first()
         total = 0
@@ -129,7 +128,7 @@ class DiskSpool:
 
     # Saves one batch to disk atomically
     # Batch becomes durable and can be retried later even if the process crashes
-    def persist_batch(self, batch: List[Dict]) -> str:
+    def persist_batch(self, batch: list[dict]) -> str:
         
         self._enforce_limits_drop_oldest()
 
@@ -165,8 +164,8 @@ class DiskSpool:
 
     # Loads a batch file back into memory before sending it
     # Each line must be valid JSON
-    def load_batch(self, path: str) -> List[Dict]:
-        batch: List[Dict] = []
+    def load_batch(self, path: str) -> list[dict]:
+        batch: list[dict] = []
         with open(path, "r", encoding="utf-8") as f:
             for line_number, line in enumerate(f, start = 1):
                 line = line.strip()
