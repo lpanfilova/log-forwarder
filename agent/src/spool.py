@@ -89,48 +89,50 @@ class DiskSpool:
                 continue
         return (len(files), total)
     
-    # Enforces spool size limits before writing a new batch
-    # Drops oldest batches if disk backlog exceeds configured limits
+    # Makes room for a new batch, so the spool stays within its limits after the save
+    # Drops oldest batches if the new one doesn't fit
     # Protects the agent from unlimited disk growth
-    def _enforce_limits_drop_oldest(self) -> None:
-        files = self.list_batches_oldest_first()
-        num_files, total_bytes = self._dir_usage()
-
-        i = 0
-        while (num_files > self.cfg.max_spool_files) or (total_bytes > self.cfg.max_spool_bytes):
-            
-            # Stop if there is nothing left to drop
-            if i >= len(files):
-                break
-            oldest = files[i]
-            i += 1
-            
+    def _make_room_drop_oldest(self, new_bytes: int) -> None:
+        sizes = []
+        for path in self.list_batches_oldest_first():
             try:
-                oldest_file_size = os.path.getsize(oldest)
-                os.remove(oldest)
-                num_files -=1
-                total_bytes -= oldest_file_size
-                metrics.dropped_batches.inc()
-
-                logger.warning(
-                    "dropped oldest batch to enforce spool limits: path=%s size_bytes=%s remaining_files=%s remaining_bytes=%s",
-                    oldest,
-                    oldest_file_size,
-                    num_files,
-                    total_bytes,
-                )
-
+                sizes.append((path, os.path.getsize(path)))
             except FileNotFoundError:
                 continue
-        
+
+        num_files = len(sizes)
+        total_bytes = sum(size for _, size in sizes)
+
+        for oldest, size in sizes:
+            fits_files = num_files + 1 <= self.cfg.max_spool_files
+            fits_bytes = total_bytes + new_bytes <= self.cfg.max_spool_bytes
+            if fits_files and fits_bytes:
+                break
+
+            num_files -= 1
+            total_bytes -= size
+
+            try:
+                os.remove(oldest)
+            except FileNotFoundError:
+                # The sending thread has just sent this batch, so it's gone but not dropped
+                continue
+
+            metrics.dropped_batches.inc()
+            logger.warning(
+                "dropped oldest batch to enforce spool limits: path=%s size_bytes=%s remaining_files=%s remaining_bytes=%s",
+                oldest,
+                size,
+                num_files,
+                total_bytes,
+            )
+
         metrics.spool_files.set(num_files)
         metrics.spool_bytes.set(total_bytes)
 
     # Saves one batch to disk atomically
     # Batch becomes durable and can be retried later even if the process crashes
     def persist_batch(self, batch: list[dict]) -> str:
-        
-        self._enforce_limits_drop_oldest()
 
         name = self._batch_filename()
         tmp_path = self._tmp_path(name)
@@ -146,10 +148,19 @@ class DiskSpool:
             if self.cfg.fsync_on_write:
                 os.fsync(f.fileno())
         
+        # Drop old batches only after the new one is safely on disk
+        file_size = os.path.getsize(tmp_path)
+        if file_size > self.cfg.max_spool_bytes:
+            logger.warning(
+                "batch is bigger than the spool limit, saving it anyway: size_bytes=%s max_bytes=%s",
+                file_size,
+                self.cfg.max_spool_bytes,
+            )
+        self._make_room_drop_oldest(file_size)
+
         # Atomic rename: readers never see a half-written final file
         os.replace(tmp_path, final_path)
-        
-        file_size = os.path.getsize(final_path)
+
         metrics.spool_files.inc()
         metrics.spool_bytes.inc(file_size)
 

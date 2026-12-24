@@ -60,15 +60,43 @@ def test_deleting_a_missing_batch_does_not_crash(make_spool):
     assert spool.list_batches_oldest_first() == []
 
 
-# Each saved batch here is 8 bytes.
-@pytest.mark.parametrize("limits", [{"max_spool_files": 3}, {"max_spool_bytes": 24}])
-def test_going_over_a_limit_drops_the_oldest(make_spool, limits):
+# Each saved batch here is 8 bytes, so three of them fit exactly into 24.
+@pytest.mark.parametrize(
+    "limits", [{"max_spool_files": 3}, {"max_spool_bytes": 24}, {"max_spool_bytes": 31}]
+)
+def test_spool_stays_within_its_limits_after_every_save(make_spool, limits):
     spool = make_spool(**limits)
 
     for n in range(8):
         spool.persist_batch([{"n": n}])
 
-    # Don't check the exact number kept, only that the newest ones stay.
-    kept = saved_numbers(spool)
-    assert 0 < len(kept) < 8
-    assert kept == list(range(8))[-len(kept):]
+        # The newest three stay, the oldest are dropped.
+        assert saved_numbers(spool) == list(range(n + 1))[-3:]
+
+
+def test_batch_that_is_too_big_by_itself_is_saved(make_spool, caplog):
+    spool = make_spool(max_spool_bytes=24)
+    spool.persist_batch([{"n": 1}])
+    big = [{"n": 2, "message": "x" * 100}]
+
+    path = spool.persist_batch(big)
+
+    assert spool.list_batches_oldest_first() == [path]
+    assert spool.load_batch(path) == big
+    assert "bigger than the spool limit" in caplog.text
+
+
+def test_batch_sent_while_making_room_is_not_counted(make_spool, monkeypatch):
+    spool = make_spool(max_spool_files=3)
+    for n in range(3):
+        spool.persist_batch([{"n": n}])
+
+    # The sending thread deletes the oldest batch just before the spool does.
+    def already_sent(path):
+        os.unlink(path)
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr(os, "remove", already_sent)
+    spool.persist_batch([{"n": 3}])
+
+    assert saved_numbers(spool) == [1, 2, 3]
